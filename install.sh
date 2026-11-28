@@ -329,6 +329,10 @@ exec "$HOME/.local/mimocode/mimo" "$@"
 WRAPPER_EOF
     chmod 755 "$WRAPPER_PATH"
 
+    if [ "${MIMO_NO_LINK:-0}" = "1" ]; then
+        return 0
+    fi
+
     if [ -e "$LINK_PATH" ] && [ ! -L "$LINK_PATH" ]; then
         mv -f "$LINK_PATH" "$LINK_PATH.pre-mimo.bak"
         warn "已备份原 $LINK_PATH -> $LINK_PATH.pre-mimo.bak"

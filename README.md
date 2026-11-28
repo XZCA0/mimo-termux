@@ -31,6 +31,21 @@ pkg install mimo-termux
 
 更新：`pkg upgrade mimo-termux`；卸载：`pkg uninstall mimo-termux`。
 
+## npm 安装
+
+需要 Termux 内已安装 Node.js（`pkg install nodejs`）。
+
+```bash
+npm install -g https://github.com/XZCA0/mimo-termux/archive/refs/heads/npm.tar.gz
+```
+
+安装过程会自动下载官方 musl 版本并生成 `mimo` 命令。卸载：
+
+```bash
+npm uninstall -g mimo-termux
+rm -rf ~/.local/mimocode /sdcard/.mimo-resolv
+```
+
 ## 使用
 
 安装完成后，直接在终端输入：
