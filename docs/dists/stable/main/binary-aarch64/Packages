@@ -1,0 +1,16 @@
+Package: mimo-termux
+Version: 0.1.18
+Architecture: aarch64
+Maintainer: XZCA0 <xzca0@users.noreply.github.com>
+Installed-Size: 131680
+Depends: bash
+Filename: pool/main/m/mimo-termux/mimo-termux_0.1.18_aarch64.deb
+Size: 35502040
+MD5sum: b68e61d2fee1d899c5516b3bb7c9b8cb
+SHA256: da2bd56a5cbe640f95ef1b616fc586edd20f24273e8e158ae489fb20146f2760
+Section: utils
+Priority: optional
+Homepage: https://github.com/XZCA0/mimo-termux
+Description: MiMo Code for Termux (aarch64)
+ Official MiMo Code musl build with bundled musl loader and C++ runtime,
+ installed natively without proot.

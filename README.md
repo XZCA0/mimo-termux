@@ -14,6 +14,23 @@ bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/XZCA0/m
 bash <(curl -fsSL https://raw.githubusercontent.com/XZCA0/mimo-termux/main/install.sh)
 ```
 
+## pkg 安装（自建源）
+
+添加源（只需一次）：
+
+```bash
+echo "deb [trusted=yes] https://xzca0.github.io/mimo-termux stable main" > $PREFIX/etc/apt/sources.list.d/mimo-termux.list
+```
+
+然后安装：
+
+```bash
+pkg update
+pkg install mimo-termux
+```
+
+更新：`pkg upgrade mimo-termux`；卸载：`pkg uninstall mimo-termux`。
+
 ## 使用
 
 安装完成后，直接在终端输入：
