@@ -5,13 +5,13 @@
 ## 一键安装
 
 ```bash
-bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/<GITHUB_USER>/mimo-termux/main/install.sh)
+bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/XZCA0/mimo-termux/main/install.sh)
 ```
 
 如果 `gh-proxy.com` 不可用，可以换成：
 
 ```bash
-bash <(curl -fsSL https://raw.githubusercontent.com/<GITHUB_USER>/mimo-termux/main/install.sh)
+bash <(curl -fsSL https://raw.githubusercontent.com/XZCA0/mimo-termux/main/install.sh)
 ```
 
 ## 使用
@@ -25,19 +25,19 @@ mimo
 再次运行安装脚本即可更新到最新版本：
 
 ```bash
-bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/<GITHUB_USER>/mimo-termux/main/install.sh)
+bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/XZCA0/mimo-termux/main/install.sh)
 ```
 
 卸载：
 
 ```bash
-bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/<GITHUB_USER>/mimo-termux/main/install.sh) --uninstall
+bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/XZCA0/mimo-termux/main/install.sh) --uninstall
 ```
 
 非交互安装（跳过存储权限弹窗）：
 
 ```bash
-bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/<GITHUB_USER>/mimo-termux/main/install.sh) --yes
+bash <(curl -fsSL https://gh-proxy.com/https://raw.githubusercontent.com/XZCA0/mimo-termux/main/install.sh) --yes
 ```
 
 ## 特性
