@@ -1,20 +1,19 @@
-#!/data/data/com.termux/files/usr/bin/bash
+#!/usr/bin/env bash
 # ============================================================
-# mimo-termux — 在 Termux (Android aarch64) 上安装官方 MiMo Code
-# 方案: 官方 musl 动态链接版 + patchelf 只改 interpreter, 原生直跑
+# mimo-termux — 自动检测环境并安装官方 MiMo Code
+# 支持: Termux (Android aarch64) / Linux / macOS / WSL
+# 原生 Windows 请使用 install.ps1
 #
 # 用法:
-#   bash mimo.sh               安装 / 更新
-#   bash mimo.sh --uninstall   卸载
-#   bash mimo.sh --yes         非交互安装 (跳过存储权限弹窗)
+#   bash install.sh               安装 / 更新
+#   bash install.sh --uninstall   卸载
+#   bash install.sh --yes         Termux 非交互安装
 #
-# 原理:
-#   官方 mimocode-linux-arm64-musl 是动态链接 musl 的 Bun 二进制,
-#   Android 没有 musl 运行环境, 需从 Alpine 获取 ld-musl-aarch64.so.1
-#   + libstdc++.so.6 + libgcc_s.so.1, 再用 patchelf 只改 interpreter:
-#     interpreter -> ~/.local/mimocode/ld-musl-aarch64.so.1
-#   运行库由 wrapper 用 LD_LIBRARY_PATH=$PREFIX/lib/musl 提供。
-#   DNS: 私有 loader 副本里把 /etc/resolv.conf 改写到 /sdcard/.mimo-resolv。
+# Termux 原理:
+#   官方 musl 动态链接版 + patchelf 只改 interpreter, 原生直跑。
+#   Alpine 提供 ld-musl-aarch64.so.1 + libstdc++.so.6 + libgcc_s.so.1。
+#   私有 loader 将 /etc/resolv.conf 改写到 /sdcard/.mimo-resolv。
+# 普通 Linux/macOS 由官方安装器检测 libc、AVX2 和 Rosetta。
 # ============================================================
 set -euo pipefail
 
@@ -103,9 +102,9 @@ ensure_storage_permission() {
         return 1
     fi
 
-    info "需要存储权限 (DNS 配置放在 /sdcard/.mimo-resolv), 请在手机上点“允许”…"
+    info "需要存储权限 (DNS 配置放在 /sdcard/.mimo-resolv), 请在手机上点允许…"
     printf 'y\n' | termux-setup-storage >/dev/null 2>&1 || true
-    for i in $(seq 1 60); do
+    for ((i = 1; i <= 60; i++)); do
         ( : >"$probe" ) 2>/dev/null && { granted=1; break; }
         sleep 1
     done
@@ -376,8 +375,8 @@ show_guide() {
     echo
     echo "  常用命令:"
     echo "    mimo                       启动"
-    echo "    bash mimo.sh               更新到最新版"
-    echo "    bash mimo.sh --uninstall   卸载"
+    echo "    bash install.sh               更新到最新版"
+    echo "    bash install.sh --uninstall   卸载"
     echo
     echo "  当前会话即可使用: mimo"
     echo "  如果仍提示找不到命令: exec \$SHELL -l 或新开一个会话。"
@@ -386,33 +385,217 @@ show_guide() {
     echo "=============================================================="
 }
 
-# ---------- 主流程 ----------
+# ---------- 跨平台入口 ----------
+usage() {
+    cat <<'USAGE_EOF'
+用法:
+  bash install.sh [选项]
+
+选项:
+  --yes, -y             Termux 跳过存储权限弹窗
+  --uninstall           卸载当前平台标准目录中的 MiMo Code
+  --version, -v <版本>  普通 Linux/macOS 安装指定版本
+  --binary, -b <路径>   普通 Linux/macOS 从本地二进制安装
+  --no-modify-path      普通 Linux/macOS 不修改 shell 配置
+  --help, -h            显示帮助
+
+支持: Termux aarch64、Linux x64/ARM64、macOS x64/ARM64、WSL。
+原生 Windows 请使用 install.ps1。
+USAGE_EOF
+}
+
 NONINTERACTIVE=0
-case "${1:-}" in
-    --uninstall) uninstall ;;
-    --yes|-y) NONINTERACTIVE=1 ;;
+UNINSTALL=0
+OFFICIAL_ARGS=()
+PLATFORM=""
+ARCH=""
+
+parse_args() {
+    local version
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --yes|-y)
+                NONINTERACTIVE=1
+                shift
+                ;;
+            --uninstall)
+                UNINSTALL=1
+                shift
+                ;;
+            --help|-h)
+                usage
+                exit 0
+                ;;
+            --version|-v)
+                [ "$#" -ge 2 ] || fail "$1 需要版本号"
+                version="${2#v}"
+                is_version "$version" || fail "版本号格式无效: $2"
+                OFFICIAL_ARGS+=(--version "$version")
+                shift 2
+                ;;
+            --binary|-b)
+                [ "$#" -ge 2 ] || fail "$1 需要文件路径"
+                OFFICIAL_ARGS+=(--binary "$2")
+                shift 2
+                ;;
+            --no-modify-path)
+                OFFICIAL_ARGS+=(--no-modify-path)
+                shift
+                ;;
+            *)
+                fail "未知参数: $1 (使用 --help 查看帮助)"
+                ;;
+        esac
+    done
+    if [ "$UNINSTALL" = 1 ] && [ "${#OFFICIAL_ARGS[@]}" -gt 0 ]; then
+        fail "--uninstall 不能与安装参数同时使用"
+    fi
+}
+
+detect_environment() {
+    local raw_os raw_arch android=0
+    raw_os=$(uname -s)
+    raw_arch=$(uname -m)
+
+    case "$raw_arch" in
+        x86_64|amd64) ARCH="x64" ;;
+        aarch64|arm64) ARCH="arm64" ;;
+        *) ARCH="$raw_arch" ;;
+    esac
+
+    if [ "$(uname -o 2>/dev/null || true)" = "Android" ] || [ -n "${ANDROID_ROOT:-}" ]; then
+        android=1
+    fi
+    if [ "$android" = 1 ] || [ -x "$PREFIX/bin/pkg" ]; then
+        [ -x "$PREFIX/bin/pkg" ] || fail "检测到 Android，但当前不是可识别的 Termux 环境"
+        [ "$ARCH" = "arm64" ] || fail "Termux 仅支持 aarch64，当前: $raw_arch"
+        PLATFORM="termux"
+        info "检测到 Termux (Android ARM64)，使用专用 musl 适配"
+        return
+    fi
+
+    case "$raw_os" in
+        Linux*)
+            PLATFORM="linux"
+            if [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ]; then
+                ENV_NAME="WSL"
+            else
+                ENV_NAME="Linux"
+            fi
+            ;;
+        Darwin*)
+            PLATFORM="darwin"
+            ENV_NAME="macOS"
+            ;;
+        MINGW*|MSYS*|CYGWIN*)
+            fail "原生 Windows 请使用 PowerShell 运行 install.ps1"
+            ;;
+        *)
+            fail "不支持的操作系统: $raw_os"
+            ;;
+    esac
+
+    case "$ARCH" in
+        x64|arm64) ;;
+        *) fail "不支持的 CPU 架构: $raw_arch" ;;
+    esac
+    info "检测到 $ENV_NAME ($ARCH)，将使用官方安装器选择适配产物"
+}
+
+delegate_official_unix() {
+    local work status installed version
+    local url="https://mimo.xiaomi.com/install"
+    command -v curl >/dev/null 2>&1 || fail "需要 curl，请先安装后重试"
+
+    work=$(mktemp -d "${TMPDIR:-/tmp}/mimo-official.XXXXXX") || fail "无法创建临时目录"
+    info "获取 MiMo Code 官方安装器…"
+    if ! curl -fsSL --connect-timeout 15 --max-time 120 "$url" -o "$work/install"; then
+        rm -rf "$work"
+        fail "官方安装器下载失败，请检查 DNS、代理和 TLS 网络"
+    fi
+    if [ ! -s "$work/install" ] || ! bash -n "$work/install"; then
+        rm -rf "$work"
+        fail "官方安装器内容无效"
+    fi
+
+    if bash "$work/install" "${OFFICIAL_ARGS[@]}"; then
+        status=0
+    else
+        status=$?
+    fi
+    if [ "$status" -ne 0 ]; then
+        rm -rf "$work"
+        warn "官方安装器执行失败 (退出码 $status)"
+        return "$status"
+    fi
+    rm -rf "$work"
+
+    installed="$HOME/.mimocode/bin/mimo"
+    [ -x "$installed" ] || fail "官方安装器已结束，但未找到 $installed"
+    version=$("$installed" --version 2>/dev/null) || fail "MiMo Code 已安装，但无法执行 $installed"
+    ok "安装成功: $version"
+    if [[ ":$PATH:" != *":$HOME/.mimocode/bin:"* ]]; then
+        warn "如提示找不到 mimo，请新开终端或将 $HOME/.mimocode/bin 加入 PATH"
+    fi
+}
+
+uninstall_official() {
+    local install_dir="$HOME/.mimocode/bin"
+    local installed="$install_dir/mimo"
+    if [ -e "$installed" ] || [ -L "$installed" ]; then
+        rm -f "$installed"
+        ok "已移除 $installed"
+        rmdir "$install_dir" "$HOME/.mimocode" 2>/dev/null || true
+        warn "如 shell 配置包含 $install_dir 的 PATH 行，可手动删除对应配置"
+    else
+        info "未找到 $installed，无需卸载"
+    fi
+}
+
+# ---------- Termux 主流程 ----------
+termux_main() {
+    local latest
+    [ "${#OFFICIAL_ARGS[@]}" -eq 0 ] || fail "--version、--binary 和 --no-modify-path 仅适用于普通 Linux/macOS"
+
+    info "mimo-termux 安装脚本 — Termux aarch64"
+    check_environment
+
+    if [ "$NONINTERACTIVE" = 1 ]; then
+        info "非交互模式: 跳过存储权限弹窗"
+        ensure_storage_permission 0 || true
+    else
+        ensure_storage_permission || true
+    fi
+
+    install_dependencies
+    install_musl_libs
+
+    latest="$(get_latest_version)" || fail "无法获取最新版本 (官方 CDN / GitHub / npm 均不可用)"
+    info "最新版本: v$latest"
+
+    install_mimo "$latest"
+    write_wrapper
+    verify
+
+    if [ "$NONINTERACTIVE" != 1 ]; then
+        show_guide
+    fi
+}
+
+parse_args "$@"
+detect_environment
+case "$PLATFORM" in
+    termux)
+        if [ "$UNINSTALL" = 1 ]; then
+            uninstall
+        fi
+        termux_main
+        ;;
+    linux|darwin)
+        if [ "$UNINSTALL" = 1 ]; then
+            uninstall_official
+            exit 0
+        fi
+        delegate_official_unix
+        ;;
 esac
-
-info "mimo-termux 安装脚本 — 仅支持 Termux aarch64"
-check_environment
-
-if [ "$NONINTERACTIVE" = "1" ]; then
-    info "非交互模式: 跳过存储权限弹窗"
-    ensure_storage_permission 0 || true
-else
-    ensure_storage_permission || true
-fi
-
-install_dependencies
-install_musl_libs
-
-LATEST="$(get_latest_version)" || fail "无法获取最新版本 (官方 CDN / GitHub / npm 均不可用)"
-info "最新版本: v$LATEST"
-
-install_mimo "$LATEST"
-write_wrapper
-verify
-
-if [ "$NONINTERACTIVE" != "1" ]; then
-    show_guide
-fi
